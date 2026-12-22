@@ -70,8 +70,22 @@ use it, and then records, decodes and hops about 80 times per second.
 
 ## Receive without a computer
 
-Pair once, with the radio on. Press the board's BOOT button, or press P in the window. The board learns
-the link by listening to the radio, with no binding phrase, and stores it:
+### Pairing procedure
+
+Pair once, with the radio on. The board learns the link by listening to it, with no binding phrase:
+
+1. Flash the board with `firmware/esp32c3-app.bin` (see Set up, below) and connect it over USB.
+2. Turn the radio on. Wait for its sticks to settle; if all four read 1499, it is not sending them yet.
+3. Start pairing one of two ways:
+   - Press the board's own **BOOT** button (the photo below shows its position on a typical module).
+   - Or open the app with `.venv/bin/python -m elrs_bench.app --standalone` and press **P** in its
+     window.
+4. The board answers `PAIR` once it starts, then searches: it waits on the radio's sync channel, learns
+   part of its UID from a sync packet, and follows the hop sequence until only one UID is left.
+5. When it succeeds, the board answers `PAIRED` and stores the UID in flash. The app's status line shows
+   this change, and readings start arriving.
+
+![The BOOT button on an ESP32-C3 board, used to start pairing](docs/board.jpg)
 
 From then on the board looks for that radio whenever it has power. While a program uses its USB port, it
 waits until the port has been quiet for ten seconds.
@@ -150,11 +164,16 @@ it, check out that commit with its submodules, apply `firmware/esp-sdr.patch`, c
 The tests compile the receiver's code for the computer and run it against a simulated radio
 (`tests/firmware/`), including lost packets, a pause in the signal and packets that come late.
 
+## History
+
+[docs/history.md](docs/history.md) records how this was built, step by step, including the problems
+found along the way and what was tried and set aside.
+
 ## Folders
 
 | Folder | Contents |
 | --- | --- |
-| `docs/` | Demo video and clips |
+| `docs/` | Demo video, clips, the board photo and the build history |
 | `elrs_bench/` | Board access, packet decoding, channel hopping and switches |
 | `elrs_bench/app/` | The window and the simulated drone |
 | `firmware/` | Built image and changes to ESP-SDR |
