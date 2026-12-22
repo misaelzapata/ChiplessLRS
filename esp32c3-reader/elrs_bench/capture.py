@@ -73,11 +73,5 @@ class Recorder:
         """Return (start us, IQ) with a single ELRS channel."""
         return self._record("HOP", 2397 + channel, CHANNEL_OFFSET_TENTHS, when_us=when_us)
 
-    def store_uid(self, uid):
-        """Store bytes 2 to 5 of a binding UID on the board."""
-        self.port.write(b"ELRSUID %08x\n" % uid)
-        if (answer := self.port.readline().strip()) != b"OK":
-            raise OSError(f"the board answered {answer!r}")
-
     def close(self):
         self.port.close()

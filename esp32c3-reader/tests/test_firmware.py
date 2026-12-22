@@ -7,8 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES, TESTS, BUILD = ROOT / "firmware" / "src", ROOT / "tests" / "firmware", ROOT / "build" / "firmware"
-PORTABLE = [SOURCES / name for name in ("channel_filter.c", "lora_track.c", "elrs_link.c")]
-BOARD_ONLY = r'#include "(elrs_uid|servo_output|crsf_output|esp_system|esp_heap_caps|hal/wdt_hal|soc/rtc)\.h"\n'
+PORTABLE = [SOURCES / name for name in ("channel_filter.c", "lora_track.c", "elrs_link.c", "elrs_identify.c")]
+BOARD_ONLY = r'#include "(elrs_uid|pair_button|servo_output|crsf_output|esp_system|esp_heap_caps|hal/wdt_hal|soc/rtc)\.h"\n'
 PACKETS = 40
 SEEDS = range(1, 7)
 LOCKS = 2  # at the start, and after the three seconds without signal
@@ -40,20 +40,27 @@ class FirmwareTest(unittest.TestCase):
             self.assertEqual((received, wrong), (PACKETS, 0), f"noise {noise}")
             self.assertGreaterEqual(found, PACKETS - 1, f"noise {noise}")
 
-    def simulate(self, loss, ghost):
+    def simulate(self, loss, ghost, paired=1):
         with ThreadPoolExecutor(6) as pool:
-            for seed, output in zip(SEEDS, pool.map(lambda seed: run(self.simulation, seed, loss, ghost), SEEDS)):
-                outputs, _, wrong = output.splitlines()[-1].split()[1:]
-                yield seed, output.count("LOCK"), int(outputs), int(wrong)
+            for seed, output in zip(SEEDS, pool.map(lambda seed: run(self.simulation, seed, loss, ghost, paired), SEEDS)):
+                outputs, _, wrong, learned = output.splitlines()[-1].split()[1:]
+                yield seed, output.count("LOCK"), int(outputs), int(wrong), learned == "1"
 
     def test_follows_a_strong_radio_without_losing_it(self):
-        for seed, locks, outputs, wrong in self.simulate(loss=0, ghost=0.3):
+        for seed, locks, outputs, wrong, _ in self.simulate(loss=0, ghost=0.3):
             self.assertEqual((locks, wrong), (LOCKS, 0), f"seed {seed}")
             self.assertGreater(outputs, 300, f"seed {seed}")
 
     def test_never_outputs_a_wrong_value_when_packets_are_lost(self):
-        for seed, _, _, wrong in self.simulate(loss=0.3, ghost=0.3):
+        for seed, _, _, wrong, _ in self.simulate(loss=0.3, ghost=0.3):
             self.assertEqual(wrong, 0, f"seed {seed}")
+
+    def test_the_button_pairs_with_another_radio(self):
+        for loss in (0, 0.2):
+            for seed, _, outputs, wrong, learned in self.simulate(loss, ghost=0.3, paired=0):
+                self.assertTrue(learned, f"loss {loss} seed {seed}")
+                self.assertEqual(wrong, 0, f"loss {loss} seed {seed}")
+                self.assertGreater(outputs, 300, f"loss {loss} seed {seed}")
 
 
 if __name__ == "__main__":

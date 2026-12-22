@@ -40,6 +40,8 @@ class App:
         """Return False when the window should close."""
         if event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
             self.drone.reset()
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_p and isinstance(self.source, StandaloneSource):
+            self.source.pair()
         return not (event.type == pygame.QUIT or event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE)
 
     def run(self):

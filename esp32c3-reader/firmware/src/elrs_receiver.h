@@ -1,6 +1,7 @@
 /* ELRSRX: a standalone ExpressLRS 3.x receiver for 250 Hz links. Included by receiver.c.
  *
- *   ELRSRX <seconds>   follow the transmitter whose UID is stored (elrs_uid.h)
+ *   ELRSRX <seconds>    follow the transmitter whose UID is stored (elrs_uid.h)
+ *   ELRSPAIR <seconds>  learn and store the UID of the transmitter that is on, then follow it (elrs_pair.h)
  *
  * The board has one core, so it records part of a packet, decodes it and moves to the next channel,
  * which takes about 10 ms. It then receives the next packet it can still reach, about one in three.
@@ -10,16 +11,19 @@
  * which switch a packet carries, comes with a sync packet. The outputs start once every switch has
  * been heard. Replies, one line each:
  *   BOOT <esp_reset_reason_t>, at the start of a run
+ *   PAIR when pairing begins, also with the BOOT button, and PAIRED when the UID is stored
  *   LOCK <ms since the search began>
  *   P <time us> <counter or -1> <hop index> <roll> <pitch> <throttle> <yaw> <AUX1> ... <AUX5> <data>
  *   RXEND <tried> <received> <recordings failed> <locks> <longest cycle us>
  *
- * With a stored UID it also runs by itself after power-up and whenever USB has been quiet for ten
- * seconds. Any input then goes to the command parser and ends the run. */
+ * It also runs by itself after power-up and whenever USB has been quiet for ten seconds, and without a
+ * stored UID it waits for the button. Any input then goes to the command parser and ends the run. */
 #include "esp_system.h"
 #include "elrs_link.h"
 #include "elrs_uid.h"
+#include "elrs_identify.h"
 #include "lora_track.h"
+#include "pair_button.h"
 #include "servo_output.h"
 #include "crsf_output.h"
 #include "esp_heap_caps.h"
@@ -62,6 +66,7 @@
 #define RX_QUALITY_STEP 16u
 
 typedef struct {
+    bool pairing; /* asked for */
     bool mirror, automatic, counter_known, hybrid;
     uint8_t uid[4], sequence[ELRS_HOPS], counter, index;
     int32_t pace; /* what the transmitter's crystal adds to RX_PACKET_TIME */
@@ -103,13 +108,14 @@ static void rx_watchdog(elrs_rx_t *rx, bool on) {
         wdt_hal_disable(&rx->watchdog);
     wdt_hal_write_protect_enable(&rx->watchdog);
 }
-/* Also tells whether the run goes on. */
+/* Also tells whether to go on: not when the run is over, nor when pairing is asked for. */
 static bool rx_active(elrs_rx_t *rx) {
     wdt_hal_write_protect_disable(&rx->watchdog);
     wdt_hal_feed(&rx->watchdog);
     wdt_hal_write_protect_enable(&rx->watchdog);
     rx_pump(rx);
-    if (esp_timer_get_time() >= rx->end_us) return false;
+    if (pair_button_pressed()) rx->pairing = true;
+    if (rx->pairing || esp_timer_get_time() >= rx->end_us) return false;
     return !(rx->automatic ? burst_serial_waiting() : burst_serial_stop_requested());
 }
 
@@ -196,17 +202,21 @@ static bool rx_silent(const elrs_rx_t *rx) {
     return rx->counter_known && rx->denominator > 1 && rx->counter % rx->denominator == 0;
 }
 
-/* A valid sync packet for this link, which also tells the counter and the place in the sequence. */
-static bool rx_sync(elrs_rx_t *rx, const uint8_t *d) {
-    if ((d[0] & 3) != 2 || d[4] != rx->uid[1] || d[5] != rx->uid[2] || d[1] >= ELRS_HOPS ||
-        rx->sequence[d[1]] != ELRS_SYNC_CHANNEL)
-        return false;
+/* A sync packet tells the counter, the place in the sequence and how the switches are sent. */
+static void rx_adopt(elrs_rx_t *rx, const uint8_t *d) {
     const unsigned ratio = d[3] >> 1 & 7; /* 0 off, 1 is 1:128, 7 is 1:2 */
     rx->denominator = ratio ? 1u << (8 - ratio) : 1;
     rx->hybrid = d[3] & 1;
     rx->index = d[1];
     rx->counter = d[2];
     rx->counter_known = true;
+}
+/* Only for a valid sync packet of this link. */
+static bool rx_sync(elrs_rx_t *rx, const uint8_t *d) {
+    if ((d[0] & 3) != 2 || d[4] != rx->uid[1] || d[5] != rx->uid[2] || d[1] >= ELRS_HOPS ||
+        rx->sequence[d[1]] != ELRS_SYNC_CHANNEL)
+        return false;
+    rx_adopt(rx, d);
     return true;
 }
 
@@ -423,15 +433,25 @@ static bool rx_follow(elrs_rx_t *rx) {
     return true;
 }
 
-/* Zero seconds is an automatic run. Returns an error reply, or NULL. */
-static const char *rx_run(const uint8_t uid[4], unsigned seconds) {
-    elrs_rx_t *rx = &elrs_rx;
-    if (!servo_begin()) return "ERR servo\n";
-    crsf_begin();
-    memset(rx, 0, sizeof(*rx));
+#include "elrs_pair.h"
+
+static void rx_set_uid(elrs_rx_t *rx, const uint8_t uid[4]) {
     memcpy(rx->uid, uid, sizeof(rx->uid));
     elrs_hop_sequence(uid, rx->sequence);
     rx->mirror = !(uid[3] & 1); /* the parity of the UID chooses the direction of the chirps */
+}
+static bool rx_find(elrs_rx_t *rx) {
+    return rx_find_hop(rx) && rx_find_place(rx);
+}
+/* Zero seconds is an automatic run. Without a UID it begins by pairing. Returns an error reply, or NULL. */
+static const char *rx_run(const uint8_t *uid, unsigned seconds) {
+    elrs_rx_t *rx = &elrs_rx;
+    if (!servo_begin()) return "ERR servo\n";
+    crsf_begin();
+    pair_button_begin();
+    memset(rx, 0, sizeof(*rx));
+    if (uid) rx_set_uid(rx, uid);
+    rx->pairing = !uid;
     rx->automatic = !seconds;
     rx->end_us = seconds ? esp_timer_get_time() + (int64_t)seconds * 1000000 : INT64_MAX;
     rx->tuned = -1;
@@ -443,19 +463,22 @@ static const char *rx_run(const uint8_t uid[4], unsigned seconds) {
     rx_send(rx, boot);
     const unsigned old_mhz = frequency_mhz;
     rx_ready = false;
-    bool more = true;
-    while (more) {
+    for (;;) {
         rx->counter_known = false;
         memset(rx->switch_heard_us, 0, sizeof(rx->switch_heard_us));
         rx->denominator = 1;
         rx->search_us = esp_timer_get_time();
-        if (!rx_find_hop(rx)) break;
-        if (!rx_find_place(rx)) continue;
+        const bool pairing = rx->pairing;
+        rx->pairing = false;
+        if (!(pairing ? rx_pair(rx) : rx_find(rx))) {
+            if (!rx_active(rx) && !rx->pairing) break;
+            continue;
+        }
         char line[40];
         snprintf(line, sizeof(line), "LOCK %u\n", (unsigned)((esp_timer_get_time() - rx->search_us) / 1000));
         rx_send(rx, line);
         rx->locks++;
-        more = rx_follow(rx);
+        if (!rx_follow(rx) && !rx->pairing) break;
     }
     servo_end();
     rx_watchdog(rx, false);
@@ -480,14 +503,15 @@ static bool elrs_receiver_command(const char *line) {
     unsigned seconds;
     char extra;
     uint8_t uid[4];
-    if (strncmp(line, "ELRSRX ", 7)) return false;
+    const bool pair = !strncmp(line, "ELRSPAIR ", 9);
+    if (!pair && strncmp(line, "ELRSRX ", 7)) return false;
     const char *error;
-    if (sscanf(line + 7, "%u %c", &seconds, &extra) != 1 || seconds < 1 || seconds > 3600)
+    if (sscanf(strchr(line, ' '), "%u %c", &seconds, &extra) != 1 || seconds < 1 || seconds > 3600)
         error = "ERR args\n";
-    else if (!elrs_uid_load(uid))
+    else if (!pair && !elrs_uid_load(uid))
         error = "ERR uid\n";
     else
-        error = rx_run(uid, seconds);
+        error = rx_run(pair ? NULL : uid, seconds);
     if (error) reply(error);
     memset(uid, 0, sizeof(uid));
     return true;
@@ -495,6 +519,16 @@ static bool elrs_receiver_command(const char *line) {
 
 static void elrs_receiver_autostart(void) {
     uint8_t uid[4];
-    if (elrs_uid_load(uid)) (void)rx_run(uid, 0);
+    pair_button_begin();
+    if (elrs_uid_load(uid))
+        (void)rx_run(uid, 0);
+    else
+        while (!burst_serial_waiting()) {
+            if (pair_button_pressed()) {
+                (void)rx_run(NULL, 0);
+                break;
+            }
+            vTaskDelay(1);
+        }
     memset(uid, 0, sizeof(uid));
 }

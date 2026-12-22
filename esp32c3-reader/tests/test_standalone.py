@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from elrs_bench.app.sources import StandaloneSource
 from elrs_bench.standalone import StandaloneReceiver, parse
@@ -8,21 +9,23 @@ PACKET = b"P 1 9 17 1501 1501 989 1501 2000 1000 1503 0 0 0102030405ff\n"
 
 class FakePort:
     def __init__(self, *lines):
-        self.lines = list(lines)
+        self.lines, self.written = list(lines), []
 
     def readline(self):
         return self.lines.pop(0) if self.lines else b""
 
     def write(self, data):
-        pass
+        self.written.append(data)
 
     def reset_input_buffer(self):
         pass
 
 
-def receive(*lines):
-    receiver = StandaloneReceiver.__new__(StandaloneReceiver)
-    receiver.port, receiver.received, receiver.low_voltage_at = FakePort(*lines), 0, None
+def receive(*lines, pair=False):
+    with mock.patch("serial.Serial", return_value=FakePort(*lines)):
+        receiver = StandaloneReceiver("a port")
+    if pair:
+        receiver.pair()
     readings = list(receiver.readings(lambda: not receiver.port.lines))
     return receiver, readings
 
@@ -41,6 +44,14 @@ class ParseTest(unittest.TestCase):
         for line in ("", "LOCK 1200", "RXEND 1 2 3 4 5", "P 1 2 3", "P 1 9 17 1 1 1 1 1 1 1 1 1 xx"):
             self.assertIsNone(parse(line))
 
+
+
+class PairTest(unittest.TestCase):
+    def test_asks_the_board_and_tells_while_it_pairs(self):
+        receiver, _ = receive(b"BOOT 1\n", b"PAIR\n", pair=True)
+        self.assertEqual((receiver.port.written, receiver.pairing), ([b"ELRSPAIR 3600\n"], True))
+        receiver, readings = receive(b"PAIR\n", b"PAIRED\n", PACKET)
+        self.assertEqual((len(readings), receiver.pairing), (1, False))
 
 
 class LowVoltageTest(unittest.TestCase):

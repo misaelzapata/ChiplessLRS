@@ -39,6 +39,8 @@ static int tuned_channel = -1;
 static unsigned outputs, wrong_values;
 static double first_output_us;
 static uint16_t expected_channels[ELRS_CHANNELS];
+static uint8_t stored_uid[4];
+static double press_button_us = INFINITY;
 
 static int64_t esp_timer_get_time(void) {
     now_us += .3;
@@ -99,9 +101,21 @@ static void crsf_packet(const uint16_t us[ELRS_CHANNELS], unsigned quality) {
 }
 
 static bool elrs_uid_load(uint8_t uid[4]) {
-    memcpy(uid, link_uid, 4);
+    memcpy(uid, stored_uid, 4);
     return true;
 }
+static bool elrs_uid_save(const uint8_t *uid) {
+    memcpy(stored_uid, uid, 4);
+    return true;
+}
+static void pair_button_begin(void) {}
+static bool pair_button_pressed(void) {
+    if (now_us < press_button_us) return false;
+    press_button_us = INFINITY;
+    return true;
+}
+static void vTaskDelay(unsigned ticks) { now_us += 1000 * ticks; }
+static void esp_rom_delay_us(unsigned us) { now_us += us; }
 static int esp_reset_reason(void) { return 1; }
 #define MALLOC_CAP_INTERNAL 0
 #define MALLOC_CAP_8BIT     0

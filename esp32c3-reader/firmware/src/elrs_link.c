@@ -2,10 +2,10 @@
 #include "elrs_link.h"
 
 #define CHANNELS 80
-#define OTA_VERSION 3
+#define CRC_POLYNOMIAL 0x2e57 /* 14 bits */
 
 void elrs_hop_sequence(const uint8_t uid[4], uint8_t sequence[ELRS_HOPS]) {
-    uint32_t seed = ((uint32_t)uid[0] << 24 | (uint32_t)uid[1] << 16 | (uint32_t)uid[2] << 8 | uid[3]) ^ OTA_VERSION;
+    uint32_t seed = ((uint32_t)uid[0] << 24 | (uint32_t)uid[1] << 16 | (uint32_t)uid[2] << 8 | uid[3]) ^ ELRS_OTA_VERSION;
     for (uint8_t *block = sequence; block < sequence + ELRS_HOPS; block += CHANNELS) {
         for (unsigned i = 0; i < CHANNELS; i++) block[i] = (uint8_t)i;
         block[0] = ELRS_SYNC_CHANNEL;
@@ -20,17 +20,20 @@ void elrs_hop_sequence(const uint8_t uid[4], uint8_t sequence[ELRS_HOPS]) {
     }
 }
 
-int elrs_check(const uint8_t data[8], const uint8_t uid[4], unsigned hop) {
-    const unsigned kind = data[0] & 3, want = (unsigned)(data[0] >> 2) << 8 | data[7];
-    for (unsigned slot = 0; slot <= (kind ? 0 : hop); slot++) {
-        unsigned crc = ((unsigned)uid[2] << 8 | uid[3]) ^ OTA_VERSION;
-        for (unsigned i = 0; i < 7; i++) {
-            crc ^= (i ? data[i] : kind | slot << 2) << 6;
-            for (unsigned b = 0; b < 8; b++) crc = crc & 0x2000 ? crc << 1 ^ 0x2e57 : crc << 1;
-            crc &= 0x3fff;
-        }
-        if (crc == want) return (int)slot;
+unsigned elrs_key(const uint8_t data[8], unsigned slot) {
+    unsigned crc = (unsigned)(data[0] >> 2) << 8 | data[7];
+    for (int i = 6; i >= 0; i--) {
+        for (unsigned b = 0; b < 8; b++) crc = crc & 1 ? (crc ^ CRC_POLYNOMIAL) >> 1 | 0x2000 : crc >> 1;
+        crc ^= (i ? data[i] : (data[0] & 3u) | slot << 2) << 6;
     }
+    return crc;
+}
+
+int elrs_check(const uint8_t data[8], const uint8_t uid[4], unsigned hop) {
+    const unsigned key = (((unsigned)uid[2] << 8 | uid[3]) ^ ELRS_OTA_VERSION) & 0x3fff;
+    const unsigned slots = data[0] & 3 ? 0 : hop;
+    for (unsigned slot = 0; slot <= slots; slot++)
+        if (elrs_key(data, slot) == key) return (int)slot;
     return -1;
 }
 

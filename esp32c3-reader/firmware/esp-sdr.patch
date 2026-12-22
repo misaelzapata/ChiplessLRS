@@ -1,5 +1,5 @@
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index bb82010..1ca73eb 100644
+index bb82010..ad38b2a 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
 @@ -39,6 +39,10 @@ elseif(NOT IDF_TARGET STREQUAL "esp32" AND NOT IDF_TARGET STREQUAL "esp32c2")
@@ -7,7 +7,7 @@ index bb82010..1ca73eb 100644
  endif()
  
 +if(IDF_TARGET STREQUAL "esp32c3")
-+    list(APPEND sources "${target_dir}/channel_filter.c" "${target_dir}/lora_track.c" "${target_dir}/elrs_link.c" "${target_dir}/crsf.c")
++    list(APPEND sources "${target_dir}/channel_filter.c" "${target_dir}/lora_track.c" "${target_dir}/elrs_link.c" "${target_dir}/elrs_identify.c" "${target_dir}/crsf.c")
 +    list(APPEND dependencies esp_driver_ledc esp_hal_wdt)
 +endif()
  if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32c3")

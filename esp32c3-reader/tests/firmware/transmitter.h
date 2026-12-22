@@ -20,7 +20,7 @@
 #define GHOST_CHANNELS   8
 #define TWO_PI           6.283185307179586
 
-static const uint8_t link_uid[4] = {0x12, 0x34, 0x56, 0x79}; /* invented */
+static uint8_t link_uid[4] = {0x12, 0x34, 0x56, 0x79}; /* invented */
 static const uint8_t radio_switches[7] = {0, 127, 64, 0, 0, 0, 0};
 static const unsigned radio_sticks[4] = {512, 700, 0, 300};
 

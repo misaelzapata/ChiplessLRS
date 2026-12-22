@@ -104,9 +104,19 @@ class StandaloneSource(RadioSource):
     def __init__(self):
         super().__init__()
         self._receiver = None
+        self._pair_wanted = False
+
+    def pair(self):
+        """Learn the link of the radio that is on."""
+        self._pair_wanted = True
+        if self._receiver:
+            self._receiver.pair()
 
     def _receive(self, port):
         receiver = self._receiver = StandaloneReceiver(port)
+        if self._pair_wanted:
+            receiver.pair()
+        self._pair_wanted = False
         self._state = "searching"
         try:
             for reading in receiver.readings(self._stop.is_set):
@@ -118,7 +128,9 @@ class StandaloneSource(RadioSource):
 
     def status(self, now=None):
         now = time.monotonic() if now is None else now
-        low = self._receiver and self._receiver.low_voltage_at
+        if not self._receiver:
+            return super().status(now)
+        low = self._receiver.low_voltage_at
         if low is not None and now - low < SHOW_LOW_VOLTAGE_S:
             return "low_voltage", {}
-        return super().status(now)
+        return ("pairing", {}) if self._receiver.pairing else super().status(now)

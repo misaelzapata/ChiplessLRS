@@ -70,11 +70,8 @@ use it, and then records, decodes and hops about 80 times per second.
 
 ## Receive without a computer
 
-Pair once, with the radio on. The link is stored on the board:
-
-```
-.venv/bin/python -m elrs_bench.pair
-```
+Pair once, with the radio on. Press the board's BOOT button, or press P in the window. The board learns
+the link by listening to the radio, with no binding phrase, and stores it:
 
 From then on the board looks for that radio whenever it has power. While a program uses its USB port, it
 waits until the port has been quiet for ten seconds.
@@ -140,8 +137,7 @@ the throttle down.
 | Command | What it does |
 | --- | --- |
 | `.venv/bin/python -m elrs_bench.app` | Opens the window, decoding on the computer |
-| `.venv/bin/python -m elrs_bench.app --standalone` | Opens the window with what the board decodes by itself |
-| `.venv/bin/python -m elrs_bench.pair` | Stores the radio's link on the board |
+| `.venv/bin/python -m elrs_bench.app --standalone` | Opens the window with what the board decodes by itself; press P to pair |
 | `.venv/bin/python -m elrs_bench.reader` | Prints the sticks and switches in the terminal |
 | `.venv/bin/python -m unittest` | Runs every test; no hardware is needed |
 
@@ -162,7 +158,7 @@ The tests compile the receiver's code for the computer and run it against a simu
 | `elrs_bench/` | Board access, packet decoding, channel hopping and switches |
 | `elrs_bench/app/` | The window and the simulated drone |
 | `firmware/` | Built image and changes to ESP-SDR |
-| `firmware/src/` | The standalone receiver: channel filter, LoRa decoder, hopping, servos and CRSF |
+| `firmware/src/` | The standalone receiver: channel filter, LoRa decoder, hopping, pairing, servos and CRSF |
 | `native/` | LoRa decoder in C, from the ESP32-S3 receiver with a shorter preamble requirement |
 | `tests/` | Tests |
 

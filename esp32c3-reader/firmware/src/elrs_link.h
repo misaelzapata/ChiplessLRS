@@ -7,9 +7,12 @@
 #define ELRS_HOPS         240
 #define ELRS_SYNC_CHANNEL 41
 #define ELRS_CHANNELS     12
+#define ELRS_OTA_VERSION  3 /* mixed into the hop sequence and the checksum */
 
 /* uid is bytes 2 to 5 of the binding UID. Channel n is at 2400.4 + n MHz. */
 void elrs_hop_sequence(const uint8_t uid[4], uint8_t sequence[ELRS_HOPS]);
+/* The checksum key that makes a packet valid in a slot: the low 14 bits of the UID, with the OTA version. */
+unsigned elrs_key(const uint8_t data[8], unsigned slot);
 /* -1 for a wrong CRC, else 0, or the 1-based slot in the dwell that an RC packet is keyed with. */
 int elrs_check(const uint8_t data[8], const uint8_t uid[4], unsigned hop);
 /* Pulse lengths in us from an RC packet, as an ExpressLRS receiver computes them. A packet holds
