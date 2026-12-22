@@ -101,6 +101,7 @@ cf287cb85936b996e94e2df30f5042a0e76fd1404f9d8ab05ee547104ca0d7d7  ChiplessLRS-ap
 | --- | --- |
 | [esp-sdr-main/](esp-sdr-main/) | Firmware source; the receiver is in `main/targets/esp32s3/` |
 | [release/](release/) | Firmware images |
+| [esp32c3-reader/](esp32c3-reader/) | Live stick reader and drone simulator for a computer with an ESP32-C3, tested with a LiteRadio 3 |
 
 ## Credits
 
