@@ -72,7 +72,8 @@ def _normalize(narrow):
     return narrow * 30 / (np.sqrt(np.percentile(abs(narrow) ** 2, 80)) + 1e-9)
 
 
-def _complex(raw):
+def to_complex(raw):
+    """Return a recording as complex samples."""
     # The board delivers Q negated, which mirrors the spectrum around the tuned frequency.
     return raw[::2].astype(np.float32) - 1j * raw[1::2]
 
@@ -87,12 +88,12 @@ def _packets(narrow, channel, start_us, inverted=(False, True)):
 
 def decode_channel(start_us, channel, raw, inverted=(False, True)):
     """Decode a one-channel recording at 2 MS/s."""
-    return _packets(_complex(raw), channel, start_us, inverted)
+    return _packets(to_complex(raw), channel, start_us, inverted)
 
 
 def decode_wide(start_us, tuned_mhz, raw):
     """Decode every channel inside a 16 MS/s recording."""
-    signal = _complex(raw)
+    signal = to_complex(raw)
     signal -= signal.mean()
     time_axis = np.arange(len(signal)) / SAMPLE_RATE
     response, delay = _channel_filter(), FILTER_TAPS // 2

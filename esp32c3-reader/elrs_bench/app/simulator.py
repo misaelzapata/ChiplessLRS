@@ -1,10 +1,9 @@
 """A small self-levelling drone model that turns stick positions into movement."""
 import math
-from dataclasses import dataclass, field
 
-LOW_US, CENTER_US, HALF_RANGE_US = 988, 1500, 512
+from .sticks import HALF_RANGE_US, LOW_US, Sticks, deflection
+
 THROTTLE_DOWN_US = 1050  # a stick at rest does not always reach the very bottom
-SWITCH_ON_US = 1700
 MAX_TILT = math.radians(45)
 MAX_YAW_RATE = math.radians(200)
 TILT_RESPONSE_S = 0.12
@@ -15,24 +14,6 @@ DRAG = 0.6
 ROOM_M = 15.0
 CEILING_M = 10.0
 MAX_STEP_S = 0.05
-
-
-@dataclass
-class Sticks:
-    roll: float = CENTER_US
-    pitch: float = CENTER_US
-    throttle: float = LOW_US
-    yaw: float = CENTER_US
-    switches: list = field(default_factory=lambda: [None] * 4)  # SA to SD in microseconds
-
-    @property
-    def armed(self):
-        return (self.switches[0] or 0) > SWITCH_ON_US
-
-
-def deflection(value):
-    """Map a centred channel to -1..1."""
-    return max(-1.0, min(1.0, (value - CENTER_US) / HALF_RANGE_US))
 
 
 def throttle_fraction(value):

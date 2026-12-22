@@ -81,6 +81,11 @@ def sync(packet):
     return Sync(packet[1], packet[2], TELEMETRY_INTERVALS[packet[3] >> 1 & 7])
 
 
+def switch_bits(packet):
+    """Return the raw bits of the switch turn in a stick packet."""
+    return packet[6] & 0x7F
+
+
 def switch_index(nonce):
     """Return which switch a packet carries: 0 is AUX2. The order shifts by one every 8 packets."""
     return ((nonce & 7) + (nonce >> 3 & 1)) % 8

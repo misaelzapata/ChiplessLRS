@@ -1,8 +1,11 @@
-"""Draws the simulated drone in perspective, from a camera that follows it."""
+"""Draws the simulated drone in perspective, from a camera that follows it, with its flight data."""
 import math
 
 import pygame
 
+from .theme import LINE, MUTED, STRINGS, WARNING
+
+AREA = pygame.Rect(410, 66, 470, 300)
 SKY, FLOOR_LINE, SHADOW = (24, 30, 38), (58, 70, 84), (12, 15, 19)
 FRAME, FRONT, REAR = (200, 208, 216), (255, 138, 122), (77, 163, 255)
 CAMERA_BACK_M, CAMERA_UP_M = 3.2, 1.5
@@ -52,13 +55,22 @@ class Camera:
         return self.to_screen(a), self.to_screen(b)
 
 
-def draw(surface, area, drone):
-    surface.set_clip(area)
-    pygame.draw.rect(surface, SKY, area)
-    camera = Camera(area, drone)
+def draw(pen, drone, sticks):
+    surface = pen.surface
+    pen.write(STRINGS["simulator"], (AREA.x, AREA.y - 26), MUTED)
+    surface.set_clip(AREA)
+    pygame.draw.rect(surface, SKY, AREA)
+    camera = Camera(AREA, drone)
     _draw_floor(surface, camera, drone)
     _draw_drone(surface, camera, drone)
+    if not drone.running:
+        reason = "no_signal" if not sticks else "lower_throttle" if sticks.armed else "arm_first"
+        pen.write(STRINGS[reason], (AREA.centerx, AREA.y + 24), WARNING, centered=True)
+    speed = math.hypot(drone.vx, drone.vy, drone.vz)
+    flight = STRINGS["flight"].format(height=drone.z, speed=speed, heading=math.degrees(drone.heading))
+    pen.write(flight, (AREA.x + 12, AREA.bottom - 24), MUTED, pen.small)
     surface.set_clip(None)
+    pygame.draw.rect(surface, LINE, AREA, 1)
 
 
 def _draw_floor(surface, camera, drone):

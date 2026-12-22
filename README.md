@@ -35,6 +35,13 @@ demodulates the LoRa packets in software and follows the transmitter's frequency
 **Transmitter settings:** ExpressLRS 3.x, 2.4 GHz, 250 Hz packet rate, telemetry ratio 1:2,
 Wide switch mode.
 
+## Reading a radio with an ESP32-C3
+
+[![ESP32-C3 reader receiving a LiteRadio 3](esp32c3-reader/docs/demo.webp)](esp32c3-reader/)
+
+[esp32c3-reader/](esp32c3-reader/) shows a radio's sticks, switches and raw packets live on a computer.
+It was added in this fork and is separate from the ESP32-S3 receiver described here.
+
 ## Wiring
 
 | Channel | XIAO pin | On signal loss |
@@ -101,7 +108,7 @@ cf287cb85936b996e94e2df30f5042a0e76fd1404f9d8ab05ee547104ca0d7d7  ChiplessLRS-ap
 | --- | --- |
 | [esp-sdr-main/](esp-sdr-main/) | Firmware source; the receiver is in `main/targets/esp32s3/` |
 | [release/](release/) | Firmware images |
-| [esp32c3-reader/](esp32c3-reader/) | Live stick reader and drone simulator for a computer with an ESP32-C3, tested with a LiteRadio 3 |
+| [esp32c3-reader/](esp32c3-reader/) | Live radio reader with raw packets and a simulated drone, for a computer with an ESP32-C3. Tested with a LiteRadio 3 |
 
 ## Credits
 

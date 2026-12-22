@@ -92,6 +92,7 @@ class Schedule:
         self.period_us = period_us
         self._packet, self._start_us = 0, origin_us  # reference point, moved forward as packets arrive
         self._nonce_offset = None
+        self.synchronized = False
         self.telemetry_interval = 0
 
     def packet_at(self, time_us):
@@ -115,9 +116,15 @@ class Schedule:
         if sync.sequence_index == self.sequence_index(packet) and (sync.nonce - packet) % PACKETS_PER_HOP == 0:
             self._nonce_offset = sync.nonce - packet
             self.telemetry_interval = sync.telemetry_interval
+            self.synchronized = True
+
+    def assume_counter(self, offset):
+        """Use a deduced packet counter, right modulo 16 only, until a sync packet gives the real one."""
+        if not self.synchronized:
+            self._nonce_offset = offset
 
     def nonce(self, packet):
-        """Return the radio's 8-bit packet counter, or None before a sync packet has been heard."""
+        """Return the radio's 8-bit packet counter, or None while it is not known."""
         return None if self._nonce_offset is None else (packet + self._nonce_offset) % 256
 
     def is_reply_slot(self, packet):

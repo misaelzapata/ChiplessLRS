@@ -7,6 +7,7 @@ from typing import NamedTuple
 import numpy as np
 
 from . import hopping, lora, packets
+from .turns import TurnFinder
 
 BAND_CENTERS_MHZ = (2408, 2424, 2440, 2456, 2472)
 FIRST_ATTEMPT = 8  # sightings before looking for the sequence
@@ -19,7 +20,7 @@ MAX_PENDING = 8
 PHASE_PATIENCE = 25  # recordings without a packet before the assumed timing is dropped
 SILENCE_NOTICE_S = 10
 SWITCH_COUNT = 4
-SWITCH_REFRESH_S = 0.25
+SWITCH_REFRESH_S = 0.15
 LOOK_AHEAD = 8  # packets to wait at most for one with something still missing
 
 
@@ -28,6 +29,11 @@ class Reading(NamedTuple):
     channel: int
     sticks: tuple
     switches: tuple  # AUX1 onwards in microseconds; None until first heard
+    number: int  # counts packets from the start of the schedule
+    turn: int | None  # which switch it carries, as in packets.switch_index
+    telemetry_interval: int
+    data: bytes
+    raw: np.ndarray  # the recording it was decoded from
 
 
 class Link(NamedTuple):
@@ -42,11 +48,19 @@ class Switches:
     def __init__(self):
         self._values = [None] * SWITCH_COUNT
         self._heard_at = [float("-inf")] * SWITCH_COUNT
+        self._turns = TurnFinder()
 
-    def update(self, data, nonce, telemetry_interval, now):
+    def update(self, data, number, schedule, now):
         self._values[0] = packets.first_switch(data)
-        if nonce is not None and (position := packets.switch_index(nonce) + 1) < SWITCH_COUNT:
-            self._values[position] = packets.switch(data, telemetry_interval)
+        if not schedule.synchronized:
+            self._turns.observe(number, packets.switch_bits(data))
+            schedule.assume_counter(self._turns.alignment())
+        value, nonce = packets.switch(data, schedule.telemetry_interval), schedule.nonce(number)
+        if nonce is None:
+            if self._turns.all_equal():
+                self._values[1:] = [value] * (SWITCH_COUNT - 1)
+        elif (position := packets.switch_index(nonce) + 1) < SWITCH_COUNT:
+            self._values[position] = value
             self._heard_at[position] = now
 
     def is_due(self, nonce, now):
@@ -133,10 +147,8 @@ class Follower:
     def _choose(schedule, switches, first, now):
         """Pick the next packet to record: one with something missing if it comes soon, or else the first."""
         ahead = [n for n in range(first, first + LOOK_AHEAD) if not schedule.is_reply_slot(n)]
-        if schedule.nonce(first) is None:
-            wanted = (n for n in ahead if schedule.on_sync_hop(n))
-        else:
-            wanted = (n for n in ahead if switches.is_due(schedule.nonce(n), now))
+        wanted = (n for n in ahead if not schedule.synchronized and schedule.on_sync_hop(n)
+                  or schedule.nonce(n) is not None and switches.is_due(schedule.nonce(n), now))
         return next(wanted, ahead[0])
 
     def _follow(self, link, deadline):
@@ -161,6 +173,9 @@ class Follower:
                 if sync := packets.sync(packet.data):
                     schedule.synchronize(number, sync)
                 if sticks := packets.sticks(packet.data):
-                    switches.update(packet.data, schedule.nonce(number), schedule.telemetry_interval, last_seen)
-                    yield Reading(packet.start_us, channel, sticks, switches.values())
+                    switches.update(packet.data, number, schedule, last_seen)
+                    nonce = schedule.nonce(number)
+                    turn = None if nonce is None else packets.switch_index(nonce)
+                    yield Reading(packet.start_us, channel, sticks, switches.values(), number, turn,
+                                  schedule.telemetry_interval, packet.data, recording[1])
                 break
