@@ -109,6 +109,9 @@ static bool elrs_uid_save(const uint8_t *uid) {
     return true;
 }
 static void pair_button_begin(void) {}
+static void pair_led_begin(void) {}
+static void pair_led_set(bool on) { (void)on; }
+static void pair_led_tick(bool pairing) { (void)pairing; }
 static bool pair_button_pressed(void) {
     if (now_us < press_button_us) return false;
     press_button_us = INFINITY;

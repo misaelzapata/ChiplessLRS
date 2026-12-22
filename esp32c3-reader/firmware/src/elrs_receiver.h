@@ -12,6 +12,9 @@
  * been heard. Replies, one line each:
  *   BOOT <esp_reset_reason_t>, at the start of a run
  *   PAIR when pairing begins, also with the BOOT button, and PAIRED when the UID is stored
+ *   A second press while a pairing attempt is already running is ignored, not restarted.
+ *   The onboard blue LED (GPIO8) blinks fast while a pairing attempt runs, and flashes once every
+ *   few seconds otherwise.
  *   LOCK <ms since the search began>
  *   P <time us> <counter or -1> <hop index> <roll> <pitch> <throttle> <yaw> <AUX1> ... <AUX5> <data>
  *   RXEND <tried> <received> <recordings failed> <locks> <longest cycle us>
@@ -24,6 +27,7 @@
 #include "elrs_identify.h"
 #include "lora_track.h"
 #include "pair_button.h"
+#include "pair_led.h"
 #include "servo_output.h"
 #include "crsf_output.h"
 #include "esp_heap_caps.h"
@@ -66,7 +70,8 @@
 #define RX_QUALITY_STEP 16u
 
 typedef struct {
-    bool pairing; /* asked for */
+    bool pairing;     /* asked for */
+    bool pairing_active; /* under way: a new press is ignored, not restarted */
     bool mirror, automatic, counter_known, hybrid;
     uint8_t uid[4], sequence[ELRS_HOPS], counter, index;
     int32_t pace; /* what the transmitter's crystal adds to RX_PACKET_TIME */
@@ -114,7 +119,8 @@ static bool rx_active(elrs_rx_t *rx) {
     wdt_hal_feed(&rx->watchdog);
     wdt_hal_write_protect_enable(&rx->watchdog);
     rx_pump(rx);
-    if (pair_button_pressed()) rx->pairing = true;
+    if (!rx->pairing_active && pair_button_pressed()) rx->pairing = true;
+    pair_led_tick(rx->pairing_active);
     if (rx->pairing || esp_timer_get_time() >= rx->end_us) return false;
     return !(rx->automatic ? burst_serial_waiting() : burst_serial_stop_requested());
 }
@@ -449,6 +455,7 @@ static const char *rx_run(const uint8_t *uid, unsigned seconds) {
     if (!servo_begin()) return "ERR servo\n";
     crsf_begin();
     pair_button_begin();
+    pair_led_begin();
     memset(rx, 0, sizeof(*rx));
     if (uid) rx_set_uid(rx, uid);
     rx->pairing = !uid;
@@ -470,7 +477,10 @@ static const char *rx_run(const uint8_t *uid, unsigned seconds) {
         rx->search_us = esp_timer_get_time();
         const bool pairing = rx->pairing;
         rx->pairing = false;
-        if (!(pairing ? rx_pair(rx) : rx_find(rx))) {
+        rx->pairing_active = pairing;
+        const bool found = pairing ? rx_pair(rx) : rx_find(rx);
+        rx->pairing_active = false;
+        if (!found) {
             if (!rx_active(rx) && !rx->pairing) break;
             continue;
         }

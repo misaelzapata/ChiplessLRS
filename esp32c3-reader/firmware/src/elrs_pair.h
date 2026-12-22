@@ -9,9 +9,9 @@
 
 #define PAIR_VISIT_PACKETS (80 * (int)RX_HOP_PACKETS)
 #define PAIR_VISITS        8  /* a sync packet comes every two or three */
-#define PAIR_EMPTY_VISITS  2  /* in a row: what was heard first was not on the sync channel */
+#define PAIR_EMPTY_VISITS  3  /* in a row: what was heard first was not on the sync channel */
 #define PAIR_HOPS          400
-#define PAIR_DRIFT         (70 * RX_TIME_ONE) /* two crystals may differ this much after a visit */
+#define PAIR_DRIFT         (150 * RX_TIME_ONE) /* two crystals may differ this much after a visit */
 
 /* Find any packet on the sync channel. The direction of its chirps is not known yet. */
 static bool pair_glimpse(elrs_rx_t *rx) {
@@ -67,25 +67,35 @@ static bool pair_place(const pair_packet_t packets[RX_HOP_PACKETS], int *place) 
     return false;
 }
 
-/* Record the four packets from rx->packet on, which must be the first one recorded. */
-static void pair_visit(elrs_rx_t *rx, pair_packet_t packets[RX_HOP_PACKETS]) {
+/* Record the four packets from rx->packet on, which must be the first one recorded.
+ * Returns how many of the 4 recordings succeeded, and how many of those also decoded. */
+static void pair_visit(elrs_rx_t *rx, pair_packet_t packets[RX_HOP_PACKETS], unsigned *recorded,
+                        unsigned *decoded) {
     rx_record_t records[RX_HOP_PACKETS];
+    *recorded = 0;
+    *decoded = 0;
     for (unsigned i = 0; i < RX_HOP_PACKETS; i++) {
         packets[i].time = rx->packet + (int64_t)i * RX_PACKET_TIME;
         packets[i].valid = rx_record(rx, ELRS_SYNC_CHANNEL, packets[i].time / RX_TIME_ONE + RX_LISTEN_US,
                                      RX_SWEEP_PAIRS, rx->sweep[i], &records[i]);
+        *recorded += packets[i].valid;
     }
     for (unsigned i = 0; i < RX_HOP_PACKETS; i++)
-        if (packets[i].valid) pair_decode(&records[i], &packets[i]);
+        if (packets[i].valid) {
+            pair_decode(&records[i], &packets[i]);
+            *decoded += packets[i].valid;
+        }
 }
 
 /* Visit the sync channel with the radio until it sends a sync packet there. */
-static bool pair_sync(elrs_rx_t *rx) {
+static bool pair_sync(elrs_rx_t *rx, unsigned *recorded, unsigned *decoded) {
     pair_packet_t packets[RX_HOP_PACKETS];
     int64_t first = rx->packet; /* the first packet of a hop, once that is known */
     bool aligned = false;
     unsigned empty = 0;
     rx->pace = 0;
+    *recorded = 0;
+    *decoded = 0;
     for (unsigned visit = 1; visit <= PAIR_VISITS; visit++) {
         first += PAIR_VISIT_PACKETS * (int64_t)(RX_PACKET_TIME + rx->pace);
         /* Until the place of the first packet is known, look at the packets before and after in turns. */
@@ -94,7 +104,10 @@ static bool pair_sync(elrs_rx_t *rx) {
             if (!rx_active(rx)) return false;
             esp_rom_delay_us(1000);
         }
-        pair_visit(rx, packets);
+        unsigned visit_recorded, visit_decoded;
+        pair_visit(rx, packets, &visit_recorded, &visit_decoded);
+        *recorded += visit_recorded;
+        *decoded += visit_decoded;
         int64_t late = INT64_MAX;
         for (unsigned i = 0; i < RX_HOP_PACKETS; i++) {
             if (!packets[i].valid) continue;
@@ -152,7 +165,15 @@ static bool pair_sequence(elrs_rx_t *rx) {
 static bool rx_pair(elrs_rx_t *rx) {
     rx_send(rx, "PAIR\n");
     while (pair_glimpse(rx)) {
-        if (!pair_sync(rx) || !pair_sequence(rx)) continue;
+        unsigned recorded, decoded;
+        const bool synced = pair_sync(rx, &recorded, &decoded);
+        const bool sequenced = synced && pair_sequence(rx);
+        if (!synced || !sequenced) {
+            char line[48];
+            snprintf(line, sizeof(line), "RETRY %d %d %u %u\n", synced, sequenced, recorded, decoded);
+            rx_send(rx, line);
+            continue;
+        }
         elrs_hop_sequence(rx->uid, rx->sequence);
         elrs_uid_save(rx->uid);
         rx_send(rx, "PAIRED\n");

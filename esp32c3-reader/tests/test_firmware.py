@@ -7,7 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES, TESTS, BUILD = ROOT / "firmware" / "src", ROOT / "tests" / "firmware", ROOT / "build" / "firmware"
-PORTABLE = [SOURCES / name for name in ("channel_filter.c", "lora_track.c", "elrs_link.c", "elrs_identify.c")]
+PORTABLE = [SOURCES / name for name in ("channel_filter.c", "lora_track.c", "lora_modulator.c",
+                                      "elrs_packet.c", "elrs_link.c", "elrs_identify.c")]
 BOARD_ONLY = r'#include "(elrs_uid|pair_button|servo_output|crsf_output|esp_system|esp_heap_caps|hal/wdt_hal|soc/rtc)\.h"\n'
 PACKETS = 40
 SEEDS = range(1, 7)
@@ -33,12 +34,19 @@ class FirmwareTest(unittest.TestCase):
         receiver = (SOURCES / "elrs_receiver.h").read_text()
         (BUILD / "receiver_under_test.h").write_text(re.sub(BOARD_ONLY, "", receiver))
         cls.decoder, cls.simulation = compile_program("decoder"), compile_program("simulation")
+        cls.modulator, cls.packets = compile_program("modulator"), compile_program("packets")
 
     def test_decodes_packets_in_noise(self):
         for noise in (1, 10, 35):  # the signal has an amplitude of 25
             received, found, wrong = map(int, run(self.decoder, noise).split())
             self.assertEqual((received, wrong), (PACKETS, 0), f"noise {noise}")
             self.assertGreaterEqual(found, PACKETS - 1, f"noise {noise}")
+
+    def test_decodes_what_it_modulates(self):
+        self.assertEqual(run(self.modulator).split(), [str(PACKETS)] * 2)
+
+    def test_receiver_reads_the_packets_to_transmit(self):
+        self.assertEqual(run(self.packets).strip(), "0")
 
     def simulate(self, loss, ghost, paired=1):
         with ThreadPoolExecutor(6) as pool:
