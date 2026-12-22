@@ -30,19 +30,19 @@ static void hop_table_init(void) {
 }
 
 /* Moves the LO without the 20 ms calibration, which prepare_rx has already done nearby. */
-static void hop_tune(unsigned mhz) {
-    if (mhz == frequency_mhz && rx_ready) return;
-    frequency_mhz = mhz;
-    if (!rx_ready || rx_recalibration_stale()) return;
-    const rx_lo_plan_t plan = rx_lo_plan(mhz);
-    phy_set_freq(plan.mhz, plan.offset_khz);
+static void lo_move(unsigned mhz, int offset_khz) {
+    phy_set_freq(mhz, offset_khz);
     rom_pbus_workmode();
     rom_pbus_xpd_tx_off();
     rom_pbus_xpd_rx_on(1);
     rom_set_rxclk_en(1);
-    rx_lo_select(plan.alternate);
     esp_rom_delay_us(HOP_SETTLE_US);
     gain_apply();
+}
+static void hop_tune(unsigned mhz) {
+    if (mhz == frequency_mhz && rx_ready) return;
+    frequency_mhz = mhz;
+    if (rx_ready && !rx_recalibration_stale()) lo_move(mhz, 0);
 }
 
 static unsigned hop_record(uint32_t when, long_result_t *r) {

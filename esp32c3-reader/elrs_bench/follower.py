@@ -90,6 +90,11 @@ class Follower:
                 if link := self._acquire(pool, deadline):
                     yield from self._follow(link, deadline)
 
+    def link_seed(self):
+        """Return the checksum key and the row of the hop sequence of the radio found last."""
+        (key, finder), = self._finders.items()
+        return key, finder.known_row
+
     def _active(self, deadline):
         return time.monotonic() < deadline and not self._stopped()
 

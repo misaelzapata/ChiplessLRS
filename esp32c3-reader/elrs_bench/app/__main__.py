@@ -7,11 +7,11 @@ import pygame
 from . import controls_panel, drone_view, trail_panel
 from .raw_panel import RawPanel
 from .simulator import Drone
-from .sources import RadioSource
+from .sources import RadioSource, StandaloneSource
 from .theme import BACKGROUND, STRINGS, TEXT, WARNING, Pen
 
 SIZE = (1400, 800)
-FRAMES_PER_SECOND = 30
+FRAMES_PER_SECOND = 60
 STATUS_AT = (30, 22)
 
 
@@ -57,7 +57,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--show-link-id", action="store_true",
                         help="also show checksums and channels, which identify the radio's link")
-    App(RadioSource().start(), parser.parse_args().show_link_id).run()
+    parser.add_argument("--standalone", action="store_true", help="show what the ESP32-C3 decodes by itself")
+    arguments = parser.parse_args()
+    source = StandaloneSource() if arguments.standalone else RadioSource()
+    App(source.start(), arguments.show_link_id).run()
 
 
 if __name__ == "__main__":

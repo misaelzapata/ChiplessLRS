@@ -1,8 +1,12 @@
 # ESP32-C3 radio reader
 
-Reads the sticks and switches of an ExpressLRS radio live with an ESP32-C3 and shows them on a
-computer, next to a simulated drone and the raw packets they come from. The ESP32-C3 has no LoRa hardware: it records raw
-samples with its Wi-Fi receiver, and the computer decodes them.
+Reads the sticks and switches of an ExpressLRS radio live with an ESP32-C3, which has no LoRa hardware:
+it records raw samples with its Wi-Fi receiver. There are two ways to decode them:
+
+- **On the ESP32-C3.** It receives the radio by itself, without a computer, and drives servos.
+- **On a computer.** It shows the raw signal too, and needs no pairing.
+
+Both show the sticks, the switches, the packets and a simulated drone in the same window.
 
 [![The reader receiving a LiteRadio 3](docs/demo.webp)](docs/demo.mp4)
 
@@ -60,20 +64,51 @@ At 250 Hz, ExpressLRS sends 8 bytes in Wide switch mode:
 5. **Tell the switches apart.** Each switch appears twice in a 16-packet cycle, so the values
    themselves show which one is which. Sync packets confirm it when they are heard.
 
+That is how the computer does it. On its own, the ESP32-C3 already knows the link from pairing. It waits
+on the channel that the radio returns to every 1.28 seconds, tries the places in the hop sequence that
+use it, and then records, decodes and hops about 80 times per second.
+
+## Receive without a computer
+
+Pair once, with the radio on. The link is stored on the board:
+
+```
+.venv/bin/python -m elrs_bench.pair
+```
+
+From then on the board looks for that radio whenever it has power. While a program uses its USB port, it
+waits until the port has been quiet for ten seconds.
+
+| Pin | Output | Control on a LiteRadio 3 |
+| --- | --- | --- |
+| GPIO 2 | Servo, channel 1 | Roll |
+| GPIO 3 | Servo, channel 2 | Pitch |
+| GPIO 4 | Servo, channel 3 | Throttle |
+| GPIO 5 | Servo, channel 4 | Yaw |
+| GPIO 6 | Servo, channel 5 | SA |
+| GPIO 7 | Servo, channel 6 | SB |
+| GPIO 10 | CRSF, 420000 baud | All, for a flight controller |
+
+One second after the last packet, the throttle output goes to its minimum and the other servos to the
+center, and CRSF stops.
+
+Power servos from their own 5 V supply and connect its ground to the board's. Two small servos on the
+board's supply make its voltage drop until it restarts; the window says so when that happens.
+
 ## Results
 
 Measured on a bench with a LiteRadio 3 at 250 Hz:
 
-| Measurement | Result |
-| --- | --- |
-| Readings per second | 15 to 30 |
-| Requested packets received | 83% to 96% |
-| Time to find the radio | Usually 10 to 20 seconds |
-| Time from there to every switch | 1 to 2 seconds |
+| Measurement | On the ESP32-C3 | On a computer |
+| --- | --- | --- |
+| Readings per second | 78 to 82 | 15 to 30 |
+| Requested packets received | 99% | 83% to 96% |
+| Time to find the radio | Usually 1 to 5 seconds | Usually 10 to 20 seconds |
 
-This is not a receiver to fly with. It needs a computer and reads about one packet in ten. It only
-listens: it cannot transmit, and it does not affect the radio or a drone bound to it. The drone on
-screen is a simple model, not a flight simulator; SB, SC and SD are shown but do not change it.
+Servo outputs were tried with one servo. CRSF has only been checked in software, and nothing here has
+been flown. The board reads about one packet in three and sends no telemetry. It only listens, so it does
+not affect the radio or a drone bound to it. The drone on screen is a simple model, not a flight
+simulator; SB, SC and SD are shown but do not change it.
 
 ## Tested with
 
@@ -104,15 +139,20 @@ the throttle down.
 
 | Command | What it does |
 | --- | --- |
-| `.venv/bin/python -m elrs_bench.app` | Opens the window |
+| `.venv/bin/python -m elrs_bench.app` | Opens the window, decoding on the computer |
+| `.venv/bin/python -m elrs_bench.app --standalone` | Opens the window with what the board decodes by itself |
+| `.venv/bin/python -m elrs_bench.pair` | Stores the radio's link on the board |
 | `.venv/bin/python -m elrs_bench.reader` | Prints the sticks and switches in the terminal |
 | `.venv/bin/python -m unittest` | Runs every test; no hardware is needed |
 
 ## Build the firmware
 
-The image is ESP-SDR at the commit in `firmware/upstream-commit.txt` with added serial commands. To
-rebuild it, check out that commit, apply `firmware/receiver.patch`, copy the two headers from
-`firmware/` into `main/targets/esp32c3/` and build it for `esp32c3` with ESP-IDF.
+The image is ESP-SDR at the commit in `firmware/upstream-commit.txt` with the receiver added. To rebuild
+it, check out that commit with its submodules, apply `firmware/esp-sdr.patch`, copy the files in
+`firmware/src/` into `main/targets/esp32c3/` and build it for `esp32c3` with ESP-IDF.
+
+The tests compile the receiver's code for the computer and run it against a simulated radio
+(`tests/firmware/`), including lost packets, a pause in the signal and packets that come late.
 
 ## Folders
 
@@ -121,7 +161,8 @@ rebuild it, check out that commit, apply `firmware/receiver.patch`, copy the two
 | `docs/` | Demo video and clips |
 | `elrs_bench/` | Board access, packet decoding, channel hopping and switches |
 | `elrs_bench/app/` | The window and the simulated drone |
-| `firmware/` | Changes to ESP-SDR and the built image |
+| `firmware/` | Built image and changes to ESP-SDR |
+| `firmware/src/` | The standalone receiver: channel filter, LoRa decoder, hopping, servos and CRSF |
 | `native/` | LoRa decoder in C, from the ESP32-S3 receiver with a shorter preamble requirement |
 | `tests/` | Tests |
 

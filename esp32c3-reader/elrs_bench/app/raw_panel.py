@@ -65,12 +65,14 @@ class RawPanel:
 
     def _draw_signal(self, history):
         self.pen.write(STRINGS["signal"], (SIGNAL.x, SIGNAL.y - 26), MUTED)
-        if history and history[-1] is not self._shown:
+        if history and history[-1].raw is not None and history[-1] is not self._shown:
             self._shown, self._image = history[-1], _picture(history[-1].raw)
         if self._image:
             self.pen.surface.blit(self._image, SIGNAL)
         else:
             pygame.draw.rect(self.pen.surface, PANEL, SIGNAL)
+            if history:
+                self.pen.write(STRINGS["no_recording"], SIGNAL.center, MUTED, centered=True)
         pygame.draw.rect(self.pen.surface, LINE, SIGNAL, 1)
 
     def _draw_bits(self, history):

@@ -5,10 +5,12 @@ from collections import deque
 
 from .. import capture, lora
 from ..follower import Follower
+from ..standalone import StandaloneReceiver
 from .sticks import Sticks
 
 STALE_AFTER_S = 0.5
 RETRY_S = 2
+SHOW_LOW_VOLTAGE_S = 10
 RATE_WINDOW_S = 1.0
 HISTORY = 12
 TRAIL_S = 10
@@ -94,3 +96,29 @@ class RadioSource:
     def close(self):
         self._stop.set()
         self._thread.join(timeout=5)
+
+
+class StandaloneSource(RadioSource):
+    """The same for a board that decodes by itself and only reports the result."""
+
+    def __init__(self):
+        super().__init__()
+        self._receiver = None
+
+    def _receive(self, port):
+        receiver = self._receiver = StandaloneReceiver(port)
+        self._state = "searching"
+        try:
+            for reading in receiver.readings(self._stop.is_set):
+                self.accept(reading, time.monotonic())
+        except LookupError:
+            self._state = "not_paired"
+        finally:
+            receiver.close()
+
+    def status(self, now=None):
+        now = time.monotonic() if now is None else now
+        low = self._receiver and self._receiver.low_voltage_at
+        if low is not None and now - low < SHOW_LOW_VOLTAGE_S:
+            return "low_voltage", {}
+        return super().status(now)
